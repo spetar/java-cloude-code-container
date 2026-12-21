@@ -11,7 +11,7 @@ ukaze. Mapa `.git` je na voljo samo za branje.
 | Debian slim | osnovni sistem |
 | Claude Code | CLI |
 | Amazon Corretto 25 | JDK |
-| Maven 3 | gradnja, testi, odvisnosti |
+| Maven 3.9 | gradnja, testi, odvisnosti |
 | git | pregled sprememb (samo branje) |
 
 ## Zahteve
@@ -20,106 +20,72 @@ ukaze. Mapa `.git` je na voljo samo za branje.
 - račun z dostopom do Claude Code
 - projekt, ki je repozitorij git
 
+## Hitri začetek
+
+```bash
+git clone https://github.com/spetar/java-cloude-code-container.git
+cd java-cloude-code-container
+chmod +x cj
+sudo ln -s "$PWD/cj" /usr/local/bin/cj
+```
+
+Nato v korenski mapi svojega projekta:
+
+```bash
+cj
+```
+
+Skripta zgradi image in zažene Claude Code. Prva gradnja lahko traja nekaj
+minut, naslednje uporabijo predpomnilnik.
+
 ## Datoteke
 
-Ustvari mapo, ločeno od projektov, in vanjo shrani obe datoteki:
+| Datoteka | Namen |
+|---|---|
+| [`Dockerfile`](Dockerfile) | opis imagea |
+| [`managed-settings.json`](managed-settings.json) | dovoljenja za Claude Code |
+| [`cj`](cj) | gradnja in zagon z enim ukazom |
 
-```
-java-cloude-code-container/
-├── Dockerfile
-├── managed-settings.json
-└── README.md
-```
+## Uporaba skripte cj
 
-### Dockerfile
-
-```dockerfile
-# 1. faza: prenos Claude Code
-FROM debian:stable-slim AS claude
-ARG CLAUDE_VERSION=stable
-RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates
-WORKDIR /tmp
-RUN curl -fsSL https://claude.ai/install.sh | bash -s -- ${CLAUDE_VERSION} \
- && cp -L /root/.local/bin/claude /usr/local/bin/claude
-
-# 2. faza: JDK
-FROM amazoncorretto:25 AS jdk
-RUN cp -RL /usr/lib/jvm/java-25-amazon-corretto /opt/corretto
-
-# 3. faza: Maven
-FROM maven:3-eclipse-temurin-25-noble AS maven
-
-# Končni image
-FROM debian:stable-slim
-ARG UID=1000
-
-RUN apt-get update \
- && apt-get install -y --no-install-recommends git \
- && rm -rf /var/lib/apt/lists/*
-
-COPY --from=claude /usr/local/bin/claude /usr/local/bin/claude
-COPY --from=claude /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=jdk /opt/corretto /opt/java/openjdk
-COPY --from=maven /usr/share/maven /usr/share/maven
-COPY managed-settings.json /etc/claude-code/managed-settings.json
-
-RUN chmod 755 /etc/claude-code \
- && chmod 644 /etc/claude-code/managed-settings.json \
- && ln -s /opt/java/openjdk/bin/* /usr/local/bin/ \
- && ln -s /usr/share/maven/bin/mvn /usr/local/bin/mvn \
- && useradd -m -u ${UID} -s /bin/bash dev \
- && mkdir -p /home/dev/.claude /home/dev/.m2 /workspace \
- && chown dev:dev /home/dev/.claude /home/dev/.m2 /workspace
-
-ENV JAVA_HOME=/opt/java/openjdk \
-    SHELL=/bin/bash \
-    CLAUDE_CONFIG_DIR=/home/dev/.claude \
-    DISABLE_UPDATES=1
-
-USER dev
-WORKDIR /workspace
-
-# Gradnja se ustavi, če katera od komponent ne deluje
-RUN java -version && mvn -version && git --version && claude --version \
- && keytool -list -cacerts -storepass changeit > /dev/null \
- && test -r /etc/claude-code/managed-settings.json
-
-ENTRYPOINT ["claude"]
+```bash
+cj                                # privzete različice
+cj --resume                       # argumenti se prenesejo v claude
+MAVEN_VERSION=3.9.11 cj           # druga različica Mavena
+CLAUDE_VERSION=2.1.332 cj         # točna različica Claude Code
 ```
 
-### managed-settings.json
+| Spremenljivka | Privzeto | Namen |
+|---|---|---|
+| `MAVEN_VERSION` | `3.9.16` | različica iz [arhiva Maven 3](https://archive.apache.org/dist/maven/maven-3/) |
+| `CLAUDE_VERSION` | `stable` | `stable`, `latest` ali točna številka |
+| `CLAUDE_CACHEBUST` | `0` | nova vrednost izsili ponovno namestitev Claude Code |
 
-```json
-{
-  "allowManagedPermissionRulesOnly": true,
-  "permissions": {
-    "defaultMode": "dontAsk",
-    "disableBypassPermissionsMode": "disable",
-    "disableAutoMode": "disable",
-    "allow": [
-      "Bash(java *)",
-      "Bash(javac *)",
-      "Bash(jar *)",
-      "Bash(jps *)",
-      "Bash(mvn *)",
-      "Edit(*)",
-      "Write(*)"
-    ],
-    "deny": ["WebFetch", "WebSearch", "mcp__*"]
-  }
-}
-```
+Vrednost pred ukazom velja samo za ta zagon. Za trajno nastavitev jo dodaj
+v `~/.bashrc`, na primer `export MAVEN_VERSION=3.9.11`.
+
+Image se zgradi ob vsakem zagonu. Če se nič ne spremeni, Docker uporabi
+predpomnilnik. Če gradnja ne uspe, se vsebnik ne zažene.
+
+### Prva prijava
+
+1. Odpri izpisani URL v brskalniku na gostitelju.
+2. Prijavi se in kopiraj kodo.
+3. Kodo prilepi v terminal.
 
 ## Razlaga Dockerfile
 
 - **Več faz:** `curl` in druga orodja za namestitev ostanejo v začetnih
   fazah. V končni image se kopirajo samo potrebne datoteke.
+- **Faza `download`:** skupna osnova s `curl` za prenos Claude Code in
+  Mavena.
 - **Faza `claude`:** namesti različico iz `CLAUDE_VERSION`. `cp -L` kopira
   dejanski program namesto simbolne povezave.
 - **Faza `jdk`:** `cp -RL` povezave nadomesti z datotekami, da po kopiranju
   ne kažejo v prazno.
-- **Faza `maven`:** iz nje se vzame samo Maven, ne pa Java.
+- **Faza `maven`:** prenese `MAVEN_VERSION` iz uradnega arhiva in preveri
+  kontrolno vsoto SHA-512. Vsota odkrije poškodovan prenos, ne ščiti pa pred
+  vdorom v strežnik, ker je na istem mestu kot arhiv.
 - **`ca-certificates.crt`:** korenska potrdila za povezave HTTPS.
 - **`ARG UID`:** uporabnik `dev` dobi isti UID kot uporabnik na gostitelju,
   zato imajo datoteke v projektu pravega lastnika.
@@ -142,18 +108,18 @@ ENTRYPOINT ["claude"]
 Datoteka je v lasti `root`, zato je `dev` ne more spremeniti. Po vsaki
 spremembi je treba image zgraditi znova.
 
-## Gradnja
+## Ročna gradnja
 
-V mapi z `Dockerfile`, kot navaden uporabnik (ne `root`):
+Skripta `cj` to naredi sama. Brez nje, v mapi z `Dockerfile`, kot navaden uporabnik (ne `root`):
 
 ```bash
 docker build --build-arg UID=$(id -u) -t java-cloude-code-container .
 ```
 
-Za točno določeno različico Claude Code dodaj
-`--build-arg CLAUDE_VERSION=<različica>`.
+Različici nastaviš z `--build-arg CLAUDE_VERSION=<različica>` in
+`--build-arg MAVEN_VERSION=<različica>`.
 
-## Zagon
+## Ročni zagon
 
 V korenski mapi projekta:
 
@@ -178,13 +144,9 @@ docker run --rm -it \
 | `claude-config` | ohrani prijavo in nastavitve |
 | `claude-m2` | ohrani odvisnosti Mavena |
 
-### Prva prijava
-
-1. Odpri izpisani URL v brskalniku na gostitelju.
-2. Prijavi se in kopiraj kodo.
-3. Kodo prilepi v terminal.
-
 ## Preverjanje
+
+Image mora biti že zgrajen.
 
 Orodja in uporabnik (UID ne sme biti 0):
 
@@ -208,18 +170,24 @@ Dovoljenja v Claude Code preveriš z ukazom `/permissions`.
 ## Potek dela
 
 1. Na gostitelju shrani trenutno stanje v commit.
-2. Zaženi vsebnik in delaj s Claudom.
+2. Zaženi `cj` in delaj s Claudom.
 3. Na gostitelju preglej `git status` in `git diff`.
 4. Commit in push naredi na gostitelju.
 
 ## Posodabljanje
 
+V mapi z `Dockerfile`:
+
 ```bash
 docker build --pull --no-cache --build-arg UID=$(id -u) -t java-cloude-code-container .
 ```
 
-`--pull` prenese nove osnovne image, `--no-cache` pa znova namesti
-Claude Code.
+`--pull` prenese nove osnovne image (Debian, Corretto), `--no-cache` pa
+znova namesti Claude Code in druge pakete. Če imaš `CLAUDE_VERSION` ali
+`MAVEN_VERSION` nastavljen trajno, dodaj isti vrednosti z `--build-arg`.
+
+`stable` in `latest` se brez tega ukaza ne posodabljata sama, ker Docker
+obdrži že nameščeno različico.
 
 ## Varnostne omejitve
 
@@ -238,6 +206,8 @@ Claude Code.
 | Težava | Rešitev |
 |---|---|
 | `useradd: UID 0 is not unique` | gradnjo zaženi kot navaden uporabnik |
+| `cj: Permission denied` | v mapi repozitorija izvedi `chmod +x cj` |
+| napaka 404 v fazi `maven` | `MAVEN_VERSION` ne obstaja v arhivu |
 | `bind source path does not exist` | zaženi v korenski mapi repozitorija ali najprej izvedi `git init` |
 | `.git` je datoteka (worktree, podmodul) | ta način zagona ni podprt, uporabi običajen klon |
 | Claude zavrne ukaz | ukaz ni na seznamu `allow`; dodaj ga in znova zgradi image |
@@ -246,6 +216,7 @@ Claude Code.
 ## Odstranitev
 
 ```bash
+sudo rm /usr/local/bin/cj
 docker volume rm claude-config claude-m2
 docker image rm java-cloude-code-container
 ```
