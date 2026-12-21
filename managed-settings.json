@@ -9,10 +9,20 @@
       "Bash(javac *)",
       "Bash(jar *)",
       "Bash(jps *)",
+      "Bash(javap *)",
+      "Bash(jdeps *)",
+      "Bash(javadoc *)",
+      "Bash(jshell *)",
       "Bash(mvn *)",
+      "Bash(mkdir *)",
+      "Bash(cp *)",
+      "Bash(mv *)",
+      "WebSearch",
+      "WebFetch(domain:docs.oracle.com)",
+      "WebFetch(domain:maven.apache.org)",
       "Edit(*)",
       "Write(*)"
     ],
-    "deny": ["WebFetch", "WebSearch", "mcp__*"]
+    "deny": ["mcp__*"]
   }
 }
