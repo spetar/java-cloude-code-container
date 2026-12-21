@@ -1,18 +1,32 @@
-# 1. faza: prenos Claude Code
-FROM debian:stable-slim AS claude
-ARG CLAUDE_VERSION=stable
+# Skupna osnova za prenose
+FROM debian:stable-slim AS download
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates
 WORKDIR /tmp
-RUN curl -fsSL https://claude.ai/install.sh | bash -s -- ${CLAUDE_VERSION} \
+
+# 1. faza: prenos Claude Code
+FROM download AS claude
+ARG CLAUDE_VERSION=stable
+# Nova vrednost izsili ponovno namestitev Claude Code
+ARG CLAUDE_CACHEBUST=0
+RUN echo "cachebust=${CLAUDE_CACHEBUST}" \
+ && curl -fsSL https://claude.ai/install.sh | bash -s -- ${CLAUDE_VERSION} \
  && cp -L /root/.local/bin/claude /usr/local/bin/claude
 
 # 2. faza: JDK
 FROM amazoncorretto:25 AS jdk
 RUN cp -RL /usr/lib/jvm/java-25-amazon-corretto /opt/corretto
 
-# 3. faza: Maven
-FROM maven:3-eclipse-temurin-25-noble AS maven
+# 3. faza: Maven iz uradnega arhiva Apache
+FROM download AS maven
+ARG MAVEN_VERSION=3.9.16
+RUN url="https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries" \
+ && file="apache-maven-${MAVEN_VERSION}-bin.tar.gz" \
+ && curl -fsSLO "${url}/${file}" \
+ && curl -fsSLO "${url}/${file}.sha512" \
+ && echo "$(cut -d' ' -f1 "${file}.sha512")  ${file}" | sha512sum -c - \
+ && mkdir /opt/maven \
+ && tar -xzf "${file}" -C /opt/maven --strip-components=1 --no-same-owner
 
 # Končni image
 FROM debian:stable-slim
@@ -25,7 +39,7 @@ RUN apt-get update \
 COPY --from=claude /usr/local/bin/claude /usr/local/bin/claude
 COPY --from=claude /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=jdk /opt/corretto /opt/java/openjdk
-COPY --from=maven /usr/share/maven /usr/share/maven
+COPY --from=maven /opt/maven /usr/share/maven
 COPY managed-settings.json /etc/claude-code/managed-settings.json
 
 RUN chmod 755 /etc/claude-code \
