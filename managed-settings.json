@@ -1,0 +1,18 @@
+{
+  "allowManagedPermissionRulesOnly": true,
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "disableBypassPermissionsMode": "disable",
+    "disableAutoMode": "disable",
+    "allow": [
+      "Bash(java *)",
+      "Bash(javac *)",
+      "Bash(jar *)",
+      "Bash(jps *)",
+      "Bash(mvn *)",
+      "Edit(*)",
+      "Write(*)"
+    ],
+    "deny": ["WebFetch", "WebSearch", "mcp__*"]
+  }
+}
